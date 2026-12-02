@@ -544,18 +544,7 @@ fun TodoScreen(
 
                                 task.scheduledAt?.let { timestamp ->
                                     Text(
-                                        text = "Scheduled: ${
-                                            java.text.SimpleDateFormat(
-                                                "dd MMM, HH:mm",
-                                                java.util.Locale.getDefault()
-                                            ).format(java.util.Date(timestamp))
-                                        }",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = if (timestamp < System.currentTimeMillis()) {
-                                            MaterialTheme.colorScheme.error
-                                        } else {
-                                            MaterialTheme.colorScheme.primary
-                                        }
+                                        text = "${formatScheduledDate(timestamp)}",
                                     )
                                 }
                             }
@@ -645,6 +634,33 @@ fun TodoScreen(
                 }
             }
         }
+    }
+}
+
+fun formatScheduledDate(timestamp: Long): String {
+    val date = Calendar.getInstance().apply {
+        timeInMillis = timestamp
+    }
+
+    val today = Calendar.getInstance()
+    val tomorrow = Calendar.getInstance().apply {
+        add(Calendar.DAY_OF_YEAR, 1)
+    }
+
+    val time = SimpleDateFormat("HH:mm", Locale.getDefault())
+        .format(Date(timestamp))
+
+    return when {
+        date.get(Calendar.YEAR) == today.get(Calendar.YEAR) &&
+                date.get(Calendar.DAY_OF_YEAR) == today.get(Calendar.DAY_OF_YEAR) ->
+            "Today, $time"
+
+        date.get(Calendar.YEAR) == tomorrow.get(Calendar.YEAR) &&
+                date.get(Calendar.DAY_OF_YEAR) == tomorrow.get(Calendar.DAY_OF_YEAR) ->
+            "Tomorrow, $time"
+
+        else -> SimpleDateFormat("EEE, dd MMM, HH:mm", Locale.getDefault())
+            .format(Date(timestamp))
     }
 }
 

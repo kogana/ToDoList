@@ -63,14 +63,9 @@ private class TodoRemoteViewsFactory(
 
 
         if (task.scheduledAt != null) {
-            val formatter = SimpleDateFormat(
-                "dd MMM, HH:mm",
-                Locale.getDefault()
-            )
-
             views.setTextViewText(
                 R.id.widget_task_schedule,
-                formatter.format(Date(task.scheduledAt))
+                formatScheduledDate(task.scheduledAt)
             )
 
             val isOverdue = task.scheduledAt < System.currentTimeMillis()

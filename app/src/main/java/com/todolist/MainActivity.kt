@@ -38,6 +38,7 @@ import java.util.Locale
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.core.app.NotificationManagerCompat
 
 @OptIn(ExperimentalMaterial3Api::class)
 class MainActivity : ComponentActivity() {
@@ -56,21 +57,44 @@ class MainActivity : ComponentActivity() {
             scheduleExistingReminders()
         }
 
+    private var pendingEditTaskId by mutableStateOf<Long?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
+
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
         val database = TodoDatabase(this)
+        pendingEditTaskId = intent.getLongExtra("edit_task_id", -1L)
+            .takeIf { it != -1L }
+        pendingEditTaskId?.let { taskId ->
+            NotificationManagerCompat.from(this).cancel(taskId.toInt())
+        }
 
         ReminderScheduler.createNotificationChannel(this)
 
         setContent {
             ToDoListTheme {
-                TodoScreen(database)
+                TodoScreen(
+                    database = database,
+                    editTaskId = pendingEditTaskId,
+                    onEditHandled = { pendingEditTaskId = null }
+                )
             }
         }
 
         requestNotificationPermission()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+
+        pendingEditTaskId = intent.getLongExtra("edit_task_id", -1L)
+            .takeIf { it != -1L }
+        pendingEditTaskId?.let { taskId ->
+            NotificationManagerCompat.from(this).cancel(taskId.toInt())
+        }
     }
 
     private fun requestNotificationPermission() {
@@ -136,8 +160,11 @@ class MainActivity : ComponentActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TodoScreen(database: TodoDatabase) {
-
+fun TodoScreen(
+    database: TodoDatabase,
+    editTaskId: Long?,
+    onEditHandled: () -> Unit
+) {
     val context = LocalContext.current
 
     var selectedDateTime by remember { mutableStateOf<Long?>(null) }
@@ -168,6 +195,20 @@ fun TodoScreen(database: TodoDatabase) {
     var newTask by remember { mutableStateOf("") }
     var searchQuery by remember { mutableStateOf("") }
     var showHistory by remember { mutableStateOf(false) }
+
+    LaunchedEffect(editTaskId) {
+        val taskId = editTaskId ?: return@LaunchedEffect
+        val task = database.getTasks().firstOrNull { it.id == taskId }
+
+        if (task != null) {
+            showHistory = false
+            editingTaskId = task.id
+            newTask = task.title
+            selectedDateTime = task.scheduledAt
+        }
+
+        onEditHandled()
+    }
 
     val lifecycleOwner = LocalLifecycleOwner.current
 

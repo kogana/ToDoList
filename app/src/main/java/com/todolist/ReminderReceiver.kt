@@ -10,6 +10,7 @@ import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import com.todolist.data.TodoDatabase
 
 object ReminderScheduler {
 
@@ -101,12 +102,54 @@ object ReminderScheduler {
     ) {
         createNotificationChannel(context)
 
+        // Edit action: open MainActivity with this task's ID.
+        val editIntent = Intent(context, MainActivity::class.java).apply {
+            putExtra("edit_task_id", taskId)
+            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+
+        val editPendingIntent = PendingIntent.getActivity(
+            context,
+            taskId.toInt() + 10000,
+            editIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or
+                    PendingIntent.FLAG_IMMUTABLE
+        )
+
+        // Finish action: send a broadcast to complete this task.
+        val finishIntent = Intent(
+            context,
+            ReminderActionReceiver::class.java
+        ).apply {
+            action = ReminderActionReceiver.ACTION_FINISH
+            putExtra("task_id", taskId)
+        }
+
+        val finishPendingIntent = PendingIntent.getBroadcast(
+            context,
+            taskId.toInt() + 20000,
+            finishIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or
+                    PendingIntent.FLAG_IMMUTABLE
+        )
+
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle(title)
             .setContentText("It's time for this task!")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
+            .addAction(
+                android.R.drawable.ic_menu_edit,
+                "Edit",
+                editPendingIntent
+            )
+            .addAction(
+                android.R.drawable.checkbox_on_background,
+                "Finish",
+                finishPendingIntent
+            )
             .build()
 
         try {
@@ -131,5 +174,29 @@ class ReminderReceiver : BroadcastReceiver() {
             taskId,
             title
         )
+    }
+}
+
+class ReminderActionReceiver : BroadcastReceiver() {
+
+    companion object {
+        const val ACTION_FINISH = "com.todolist.ACTION_FINISH_TASK"
+    }
+
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != ACTION_FINISH) return
+
+        val taskId = intent.getLongExtra("task_id", -1L)
+        if (taskId == -1L) return
+
+        val database = TodoDatabase(context)
+        val completed = database.completeTask(taskId)
+
+        if (completed) {
+            ReminderScheduler.cancel(context, taskId)
+            NotificationManagerCompat.from(context)
+                .cancel(taskId.toInt())
+            TodoWidgetProvider.refreshAllWidgets(context)
+        }
     }
 }

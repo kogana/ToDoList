@@ -8,6 +8,7 @@ import com.todolist.data.TodoDatabase
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import android.graphics.Color
 
 class TodoWidgetService : RemoteViewsService() {
 
@@ -31,7 +32,15 @@ private class TodoRemoteViewsFactory(
     }
 
     private fun loadTasks() {
-        tasks = TodoDatabase(context).getTasks()
+        tasks = TodoDatabase(context).getTasks().sortedWith(
+            compareBy<com.todolist.data.TaskItem> {
+                it.scheduledAt == null
+            }.thenBy {
+                it.scheduledAt ?: Long.MAX_VALUE
+            }.thenBy {
+                it.createdAt
+            }
+        )
     }
 
     override fun getCount(): Int = tasks.size
@@ -51,6 +60,8 @@ private class TodoRemoteViewsFactory(
             task.title
         )
 
+
+
         if (task.scheduledAt != null) {
             val formatter = SimpleDateFormat(
                 "dd MMM, HH:mm",
@@ -60,6 +71,13 @@ private class TodoRemoteViewsFactory(
             views.setTextViewText(
                 R.id.widget_task_schedule,
                 formatter.format(Date(task.scheduledAt))
+            )
+
+            val isOverdue = task.scheduledAt < System.currentTimeMillis()
+
+            views.setTextColor(
+                R.id.widget_task_schedule,
+                if (isOverdue) Color.RED else Color.GRAY
             )
 
             views.setViewVisibility(

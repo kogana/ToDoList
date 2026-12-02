@@ -6,8 +6,10 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
+import java.util.Calendar
+
 class TodoDatabase(context: Context) :
-    SQLiteOpenHelper(context, "todo.db", null, 2) {
+    SQLiteOpenHelper(context, "todo.db", null, 3) {
 
     companion object {
         private const val TABLE_TASKS = "tasks"
@@ -21,7 +23,8 @@ class TodoDatabase(context: Context) :
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 title TEXT NOT NULL,
                 created_at INTEGER NOT NULL,
-                scheduled_at INTEGER
+                scheduled_at INTEGER,
+                recurrence TEXT NOT NULL DEFAULT 'none'
             )
         """)
 
@@ -39,15 +42,19 @@ class TodoDatabase(context: Context) :
         oldVersion: Int,
         newVersion: Int
     ) {
-        if (oldVersion < 2) {
+        if (oldVersion < 3) {
             db.execSQL(
-                "ALTER TABLE $TABLE_TASKS ADD COLUMN scheduled_at INTEGER"
+                "ALTER TABLE $TABLE_TASKS ADD COLUMN recurrence TEXT NOT NULL DEFAULT 'none'"
             )
         }
     }
 
     // Add a new task
-    fun addTask(title: String, scheduledAt: Long? = null): Long {
+    fun addTask(
+        title: String,
+        scheduledAt: Long? = null,
+        recurrence: String = "none"
+    ): Long {
         val values = ContentValues().apply {
             put("title", title)
             put("created_at", System.currentTimeMillis())
@@ -64,9 +71,12 @@ class TodoDatabase(context: Context) :
     fun updateTask(
         id: Long,
         title: String,
-        scheduledAt: Long?
+        scheduledAt: Long?,
+        recurrence: String
     ): Int {
         val values = ContentValues().apply {
+            put("recurrence", recurrence)
+
             put("title", title)
 
             if (scheduledAt == null) {
@@ -106,7 +116,8 @@ class TodoDatabase(context: Context) :
                             null
                         } else {
                             it.getLong(scheduledAtIndex)
-                        }
+                        },
+                        recurrence = it.getString(it.getColumnIndexOrThrow("recurrence"))
                     )
                 )
             }
@@ -124,7 +135,7 @@ class TodoDatabase(context: Context) :
         try {
             val cursor = db.query(
                 TABLE_TASKS,
-                arrayOf("title"),
+                arrayOf("title", "scheduled_at", "recurrence"),
                 "id = ?",
                 arrayOf(id.toString()),
                 null,
@@ -132,9 +143,17 @@ class TodoDatabase(context: Context) :
                 null
             )
 
-            val title = cursor.use {
-                if (it.moveToFirst()) it.getString(0) else null
+            val task = cursor.use {
+                if (it.moveToFirst()) {
+                    Triple(
+                        it.getString(0),
+                        if (it.isNull(1)) null else it.getLong(1),
+                        it.getString(2)
+                    )
+                } else null
             } ?: return false
+
+            val (title, scheduledAt, recurrence) = task
 
             val historyValues = ContentValues().apply {
                 put("task_title", title)
@@ -143,13 +162,34 @@ class TodoDatabase(context: Context) :
 
             db.insertOrThrow(TABLE_HISTORY, null, historyValues)
 
-            val deleted = db.delete(
-                TABLE_TASKS,
-                "id = ?",
-                arrayOf(id.toString())
-            )
+            if (recurrence == "none" || scheduledAt == null) {
+                db.delete(
+                    TABLE_TASKS,
+                    "id = ?",
+                    arrayOf(id.toString())
+                )
+            } else {
+                val calendar = Calendar.getInstance().apply {
+                    timeInMillis = scheduledAt
+                }
 
-            if (deleted != 1) return false
+                when (recurrence) {
+                    "daily" -> calendar.add(Calendar.DAY_OF_YEAR, 1)
+                    "weekly" -> calendar.add(Calendar.WEEK_OF_YEAR, 1)
+                    "monthly" -> calendar.add(Calendar.MONTH, 1)
+                }
+
+                val values = ContentValues().apply {
+                    put("scheduled_at", calendar.timeInMillis)
+                }
+
+                db.update(
+                    TABLE_TASKS,
+                    values,
+                    "id = ?",
+                    arrayOf(id.toString())
+                )
+            }
 
             db.setTransactionSuccessful()
             return true
@@ -202,7 +242,8 @@ data class TaskItem(
     val id: Long,
     val title: String,
     val createdAt: Long,
-    val scheduledAt: Long?
+    val scheduledAt: Long?,
+    val recurrence: String = "none"
 )
 
 data class HistoryItem(

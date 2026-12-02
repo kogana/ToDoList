@@ -194,8 +194,23 @@ class ReminderActionReceiver : BroadcastReceiver() {
 
         if (completed) {
             ReminderScheduler.cancel(context, taskId)
+
             NotificationManagerCompat.from(context)
                 .cancel(taskId.toInt())
+
+            // Schedule the next occurrence, if this is a recurring task
+            val nextTask = database.getTasks()
+                .firstOrNull { it.id == taskId }
+
+            if (nextTask?.scheduledAt != null) {
+                ReminderScheduler.schedule(
+                    context,
+                    nextTask.id,
+                    nextTask.title,
+                    nextTask.scheduledAt
+                )
+            }
+
             TodoWidgetProvider.refreshAllWidgets(context)
         }
     }

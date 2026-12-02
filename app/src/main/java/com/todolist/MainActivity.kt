@@ -169,6 +169,8 @@ fun TodoScreen(
 
     var selectedDateTime by remember { mutableStateOf<Long?>(null) }
     var editingTaskId by remember { mutableStateOf<Long?>(null) }
+    var selectedRecurrence by remember { mutableStateOf("none") }
+    var recurrenceMenuExpanded by remember { mutableStateOf(false) }
 
     fun getSortedTasks() = database.getTasks().sortedWith(
         compareBy<com.todolist.data.TaskItem> {
@@ -205,6 +207,7 @@ fun TodoScreen(
             editingTaskId = task.id
             newTask = task.title
             selectedDateTime = task.scheduledAt
+            selectedRecurrence = task.recurrence
         }
 
         onEditHandled()
@@ -292,7 +295,11 @@ fun TodoScreen(
 
                                 if (taskId == null) {
                                     // Create a new task
-                                    val newId = database.addTask(title, selectedDateTime)
+                                    val newId = database.addTask(
+                                        title,
+                                        selectedDateTime,
+                                        selectedRecurrence
+                                    )
 
                                     if (newId != -1L && selectedDateTime != null) {
                                         ReminderScheduler.schedule(
@@ -309,7 +316,8 @@ fun TodoScreen(
                                     val updatedRows = database.updateTask(
                                         taskId,
                                         title,
-                                        selectedDateTime
+                                        selectedDateTime,
+                                        selectedRecurrence
                                     )
 
                                     if (updatedRows > 0 && selectedDateTime != null) {
@@ -325,6 +333,7 @@ fun TodoScreen(
                                 tasks = getSortedTasks()
                                 newTask = ""
                                 selectedDateTime = null
+                                selectedRecurrence = "none"
                                 editingTaskId = null
                                 refreshWidget()
                             }
@@ -337,13 +346,13 @@ fun TodoScreen(
                             onClick = {
                                 newTask = ""
                                 selectedDateTime = null
+                                selectedRecurrence = "none"
                                 editingTaskId = null
                             }
                         ) {
                             Text("Cancel editing")
                         }
                     }
-
 
                 }
 
@@ -428,6 +437,49 @@ fun TodoScreen(
                     }
                 }
 
+                Row(
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Repeat: ")
+
+                    Box {
+                        OutlinedButton(
+                            onClick = { recurrenceMenuExpanded = true }
+                        ) {
+                            Text(
+                                when (selectedRecurrence) {
+                                    "daily" -> "Daily"
+                                    "weekly" -> "Weekly"
+                                    "monthly" -> "Monthly"
+                                    else -> "Does not repeat"
+                                }
+                            )
+                        }
+
+                        DropdownMenu(
+                            expanded = recurrenceMenuExpanded,
+                            onDismissRequest = {
+                                recurrenceMenuExpanded = false
+                            }
+                        ) {
+                            listOf(
+                                "none" to "Does not repeat",
+                                "daily" to "Daily",
+                                "weekly" to "Weekly",
+                                "monthly" to "Monthly"
+                            ).forEach { (value, label) ->
+                                DropdownMenuItem(
+                                    text = { Text(label) },
+                                    onClick = {
+                                        selectedRecurrence = value
+                                        recurrenceMenuExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
                 Spacer(modifier = Modifier.height(16.dp))
 
                 Text(
@@ -457,10 +509,27 @@ fun TodoScreen(
                                 onCheckedChange = { checked ->
                                     if (checked) {
                                         ReminderScheduler.cancel(context, task.id)
-                                        database.completeTask(task.id)
-                                        tasks = getSortedTasks()
-                                        refreshWidget()
-                                        history = database.searchHistory(searchQuery)
+
+                                        val completed = database.completeTask(task.id)
+
+                                        if (completed) {
+                                            // Check whether the task still exists (recurring task)
+                                            val nextTask = database.getTasks()
+                                                .firstOrNull { it.id == task.id }
+
+                                            if (nextTask?.scheduledAt != null) {
+                                                ReminderScheduler.schedule(
+                                                    context,
+                                                    nextTask.id,
+                                                    nextTask.title,
+                                                    nextTask.scheduledAt
+                                                )
+                                            }
+
+                                            tasks = getSortedTasks()
+                                            refreshWidget()
+                                            history = database.searchHistory(searchQuery)
+                                        }
                                     }
                                 }
                             )
@@ -497,6 +566,7 @@ fun TodoScreen(
                                     editingTaskId = task.id
                                     newTask = task.title
                                     selectedDateTime = task.scheduledAt
+                                    selectedRecurrence = task.recurrence
                                 }
                             ) {
                                 Text("Edit")

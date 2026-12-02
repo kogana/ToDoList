@@ -8,6 +8,9 @@ import android.database.sqlite.SQLiteOpenHelper
 
 import java.util.Calendar
 
+import org.json.JSONArray
+import org.json.JSONObject
+
 class TodoDatabase(context: Context) :
     SQLiteOpenHelper(context, "todo.db", null, 3) {
 
@@ -57,6 +60,7 @@ class TodoDatabase(context: Context) :
     ): Long {
         val values = ContentValues().apply {
             put("title", title)
+            put("recurrence", recurrence)
             put("created_at", System.currentTimeMillis())
             if (scheduledAt == null) {
                 putNull("scheduled_at")
@@ -226,6 +230,136 @@ class TodoDatabase(context: Context) :
         }
 
         return results
+    }
+
+    fun exportToJson(): String {
+        val root = JSONObject()
+        root.put("backup_version", 1)
+        root.put("created_at", System.currentTimeMillis())
+
+        // Export active tasks
+        val tasksArray = JSONArray()
+
+        val taskCursor = readableDatabase.query(
+            TABLE_TASKS,
+            null,
+            null,
+            null,
+            null,
+            null,
+            "id ASC"
+        )
+
+        taskCursor.use {
+            while (it.moveToNext()) {
+                val task = JSONObject().apply {
+                    put("id", it.getLong(it.getColumnIndexOrThrow("id")))
+                    put("title", it.getString(it.getColumnIndexOrThrow("title")))
+                    put("created_at", it.getLong(it.getColumnIndexOrThrow("created_at")))
+
+                    val scheduledIndex = it.getColumnIndexOrThrow("scheduled_at")
+                    put(
+                        "scheduled_at",
+                        if (it.isNull(scheduledIndex)) JSONObject.NULL
+                        else it.getLong(scheduledIndex)
+                    )
+
+                    put(
+                        "recurrence",
+                        it.getString(it.getColumnIndexOrThrow("recurrence"))
+                    )
+                }
+
+                tasksArray.put(task)
+            }
+        }
+
+        root.put("tasks", tasksArray)
+
+        // Export completion history
+        val historyArray = JSONArray()
+
+        val historyCursor = readableDatabase.query(
+            TABLE_HISTORY,
+            null,
+            null,
+            null,
+            null,
+            null,
+            "id ASC"
+        )
+
+        historyCursor.use {
+            while (it.moveToNext()) {
+                val item = JSONObject().apply {
+                    put("id", it.getLong(it.getColumnIndexOrThrow("id")))
+                    put("title", it.getString(it.getColumnIndexOrThrow("task_title")))
+                    put("completed_at", it.getLong(it.getColumnIndexOrThrow("completed_at")))
+                }
+
+                historyArray.put(item)
+            }
+        }
+
+        root.put("history", historyArray)
+
+        return root.toString(2)
+    }
+
+    fun importFromJson(json: String) {
+        val root = JSONObject(json)
+
+        val tasksArray = root.getJSONArray("tasks")
+        val historyArray = root.getJSONArray("history")
+
+        val db = writableDatabase
+
+        db.beginTransaction()
+
+        try {
+            // Remove existing data
+            db.delete(TABLE_TASKS, null, null)
+            db.delete(TABLE_HISTORY, null, null)
+
+            // Restore active tasks
+            for (i in 0 until tasksArray.length()) {
+                val item = tasksArray.getJSONObject(i)
+
+                val values = ContentValues().apply {
+                    put("id", item.getLong("id"))
+                    put("title", item.getString("title"))
+                    put("created_at", item.getLong("created_at"))
+
+                    val scheduledAt = item.get("scheduled_at")
+                    if (scheduledAt == JSONObject.NULL) {
+                        putNull("scheduled_at")
+                    } else {
+                        put("scheduled_at", item.getLong("scheduled_at"))
+                    }
+
+                    put("recurrence", item.optString("recurrence", "none"))
+                }
+
+                db.insertOrThrow(TABLE_TASKS, null, values)
+            }
+
+            // Restore completion history
+            for (i in 0 until historyArray.length()) {
+                val item = historyArray.getJSONObject(i)
+
+                val values = ContentValues().apply {
+                    put("id", item.getLong("id"))
+                    put("task_title", item.getString("title"))
+                    put("completed_at", item.getLong("completed_at"))
+                }
+
+                db.insertOrThrow(TABLE_HISTORY, null, values)
+            }
+
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
     }
 
     // Delete an active task

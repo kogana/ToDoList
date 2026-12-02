@@ -40,6 +40,9 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.core.app.NotificationManagerCompat
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.ui.platform.LocalContext
+
 @OptIn(ExperimentalMaterial3Api::class)
 class MainActivity : ComponentActivity() {
 
@@ -167,6 +170,16 @@ fun TodoScreen(
 ) {
     val context = LocalContext.current
 
+    val backupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            context.contentResolver.openOutputStream(uri)?.use { output ->
+                output.write(database.exportToJson().toByteArray(Charsets.UTF_8))
+            }
+        }
+    }
+
     var selectedDateTime by remember { mutableStateOf<Long?>(null) }
     var editingTaskId by remember { mutableStateOf<Long?>(null) }
     var selectedRecurrence by remember { mutableStateOf("none") }
@@ -194,8 +207,58 @@ fun TodoScreen(
         mutableStateOf(database.searchHistory(""))
     }
 
-    var newTask by remember { mutableStateOf("") }
     var searchQuery by remember { mutableStateOf("") }
+
+    val restoreLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            try {
+                val json = context.contentResolver
+                    .openInputStream(uri)
+                    ?.bufferedReader()
+                    ?.use { it.readText() }
+                    ?: throw Exception("Could not read backup file")
+
+                val oldTasks = database.getTasks()
+
+                // Replace database contents
+                database.importFromJson(json)
+
+                // Cancel reminders from the previous tasks
+                oldTasks.forEach {
+                    ReminderScheduler.cancel(context, it.id)
+                }
+
+                // Refresh the app
+                tasks = getSortedTasks()
+                history = database.searchHistory(searchQuery)
+
+                // Schedule reminders from the restored tasks
+                tasks.forEach { task ->
+                    if (task.scheduledAt != null) {
+                        ReminderScheduler.schedule(
+                            context,
+                            task.id,
+                            task.title,
+                            task.scheduledAt
+                        )
+                    }
+                }
+
+                refreshWidget()
+
+            } catch (e: Exception) {
+                android.widget.Toast.makeText(
+                    context,
+                    "Restore failed: ${e.message}",
+                    android.widget.Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    var newTask by remember { mutableStateOf("") }
     var showHistory by remember { mutableStateOf(false) }
 
     LaunchedEffect(editTaskId) {
@@ -490,7 +553,7 @@ fun TodoScreen(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 LazyColumn(
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.weight(1f),
                 ) {
                     items(
                         items = tasks,
@@ -547,6 +610,7 @@ fun TodoScreen(
                                         text = "${formatScheduledDate(timestamp)}",
                                     )
                                 }
+
                             }
 
 
@@ -574,6 +638,31 @@ fun TodoScreen(
                         }
 
                         HorizontalDivider()
+                    }
+
+                }
+
+                // Backup button — outside the LazyColumn
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = {
+                            backupLauncher.launch("todo_backup.json")
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Backup")
+                    }
+
+                    Button(
+                        onClick = {
+                            restoreLauncher.launch(arrayOf("application/json"))
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Restore")
                     }
                 }
 

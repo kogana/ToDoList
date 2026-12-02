@@ -748,7 +748,7 @@ fun formatScheduledDate(timestamp: Long): String {
                 date.get(Calendar.DAY_OF_YEAR) == tomorrow.get(Calendar.DAY_OF_YEAR) ->
             "Tomorrow, $time"
 
-        else -> SimpleDateFormat("EEE, dd MMM, HH:mm", Locale.getDefault())
+        else -> SimpleDateFormat("EEE, dd MMM yyyy, HH:mm", Locale.getDefault())
             .format(Date(timestamp))
     }
 }

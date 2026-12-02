@@ -35,6 +35,9 @@ import java.util.Date
 import java.util.Calendar
 import java.util.Locale
 
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 
 @OptIn(ExperimentalMaterial3Api::class)
 class MainActivity : ComponentActivity() {
@@ -148,6 +151,10 @@ fun TodoScreen(database: TodoDatabase) {
         mutableStateOf(database.getTasks())
     }
 
+    fun refreshWidget() {
+        TodoWidgetProvider.refreshAllWidgets(context)
+    }
+
     var history by remember {
         mutableStateOf(database.searchHistory(""))
     }
@@ -155,6 +162,23 @@ fun TodoScreen(database: TodoDatabase) {
     var newTask by remember { mutableStateOf("") }
     var searchQuery by remember { mutableStateOf("") }
     var showHistory by remember { mutableStateOf(false) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                tasks = database.getTasks()
+                history = database.searchHistory(searchQuery)
+            }
+        }
+
+        lifecycleOwner.lifecycle.addObserver(observer)
+
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
 
     val dateTimeFormat = remember {
         SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
@@ -255,6 +279,7 @@ fun TodoScreen(database: TodoDatabase) {
                                 newTask = ""
                                 selectedDateTime = null
                                 editingTaskId = null
+                                refreshWidget()
                             }
                         }
                     ) {
@@ -386,6 +411,7 @@ fun TodoScreen(database: TodoDatabase) {
                                         ReminderScheduler.cancel(context, task.id)
                                         database.completeTask(task.id)
                                         tasks = database.getTasks()
+                                        refreshWidget()
                                         history = database.searchHistory(searchQuery)
                                     }
                                 }
@@ -426,6 +452,7 @@ fun TodoScreen(database: TodoDatabase) {
                                     ReminderScheduler.cancel(context, task.id)
                                     database.deleteTask(task.id)
                                     tasks = database.getTasks()
+                                    refreshWidget()
                                 }
                             ) {
                                 Text("Delete")

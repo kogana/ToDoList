@@ -18,6 +18,11 @@
         android:theme="@style/Theme.ToDoList">
 
         <receiver
+            android:name=".WidgetDeadlineReceiver"
+            android:enabled="true"
+            android:exported="false" />
+
+        <receiver
             android:name=".TodoWidgetProvider"
             android:label="To-do list"
             android:exported="false">

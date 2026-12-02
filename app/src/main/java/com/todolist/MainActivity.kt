@@ -112,9 +112,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun scheduleExistingReminders() {
-        if (
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-        ) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val alarmManager =
                 getSystemService(ALARM_SERVICE) as AlarmManager
 
@@ -125,14 +123,12 @@ class MainActivity : ComponentActivity() {
 
         database.getTasks().forEach { task ->
             task.scheduledAt?.let { timestamp ->
-                if (timestamp > System.currentTimeMillis()) {
-                    ReminderScheduler.schedule(
-                        this,
-                        task.id,
-                        task.title,
-                        timestamp
-                    )
-                }
+                ReminderScheduler.schedule(
+                    this,
+                    task.id,
+                    task.title,
+                    timestamp
+                )
             }
         }
     }
@@ -147,8 +143,18 @@ fun TodoScreen(database: TodoDatabase) {
     var selectedDateTime by remember { mutableStateOf<Long?>(null) }
     var editingTaskId by remember { mutableStateOf<Long?>(null) }
 
+    fun getSortedTasks() = database.getTasks().sortedWith(
+        compareBy<com.todolist.data.TaskItem> {
+            it.scheduledAt == null
+        }.thenBy {
+            it.scheduledAt ?: Long.MAX_VALUE
+        }.thenBy {
+            it.createdAt
+        }
+    )
+
     var tasks by remember {
-        mutableStateOf(database.getTasks())
+        mutableStateOf(getSortedTasks())
     }
 
     fun refreshWidget() {
@@ -168,7 +174,7 @@ fun TodoScreen(database: TodoDatabase) {
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                tasks = database.getTasks()
+                tasks = getSortedTasks()
                 history = database.searchHistory(searchQuery)
             }
         }
@@ -275,7 +281,7 @@ fun TodoScreen(database: TodoDatabase) {
                                     }
                                 }
 
-                                tasks = database.getTasks()
+                                tasks = getSortedTasks()
                                 newTask = ""
                                 selectedDateTime = null
                                 editingTaskId = null
@@ -366,7 +372,8 @@ fun TodoScreen(database: TodoDatabase) {
                     selectedDateTime?.let { timestamp ->
 
                         Text(
-                            text = dateTimeFormat.format(Date(timestamp)),
+                            text = java.text.SimpleDateFormat("dd MMM, HH:mm", java.util.Locale.getDefault())
+                                .format(java.util.Date(timestamp)),
                             style = MaterialTheme.typography.bodySmall
                         )
 
@@ -410,7 +417,7 @@ fun TodoScreen(database: TodoDatabase) {
                                     if (checked) {
                                         ReminderScheduler.cancel(context, task.id)
                                         database.completeTask(task.id)
-                                        tasks = database.getTasks()
+                                        tasks = getSortedTasks()
                                         refreshWidget()
                                         history = database.searchHistory(searchQuery)
                                     }
@@ -428,10 +435,17 @@ fun TodoScreen(database: TodoDatabase) {
                                 task.scheduledAt?.let { timestamp ->
                                     Text(
                                         text = "Scheduled: ${
-                                            dateTimeFormat.format(Date(timestamp))
+                                            java.text.SimpleDateFormat(
+                                                "dd MMM, HH:mm",
+                                                java.util.Locale.getDefault()
+                                            ).format(java.util.Date(timestamp))
                                         }",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.primary
+                                        color = if (timestamp < System.currentTimeMillis()) {
+                                            MaterialTheme.colorScheme.error
+                                        } else {
+                                            MaterialTheme.colorScheme.primary
+                                        }
                                     )
                                 }
                             }
@@ -451,7 +465,7 @@ fun TodoScreen(database: TodoDatabase) {
                                 onClick = {
                                     ReminderScheduler.cancel(context, task.id)
                                     database.deleteTask(task.id)
-                                    tasks = database.getTasks()
+                                    tasks = getSortedTasks()
                                     refreshWidget()
                                 }
                             ) {

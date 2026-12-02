@@ -28,5 +28,6 @@ class BootReceiver : BroadcastReceiver() {
                 }
             }
         }
+        WidgetDeadlineScheduler.scheduleNext(context)
     }
 }

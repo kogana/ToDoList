@@ -123,6 +123,8 @@ class TodoWidgetProvider : AppWidgetProvider() {
             for (widgetId in widgetIds) {
                 updateWidget(context, manager, widgetId)
             }
+
+            WidgetDeadlineScheduler.scheduleNext(context)
         }
     }
 }

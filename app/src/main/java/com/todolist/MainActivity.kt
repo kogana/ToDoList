@@ -1,0 +1,481 @@
+
+package com.todolist
+
+import android.Manifest
+import android.app.AlarmManager
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
+import android.os.Build
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+
+import android.os.Bundle
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import com.todolist.data.TodoDatabase
+import com.todolist.data.TaskItem
+import com.todolist.data.HistoryItem
+import com.todolist.ui.theme.ToDoListTheme
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Calendar
+import java.util.Locale
+
+
+@OptIn(ExperimentalMaterial3Api::class)
+class MainActivity : ComponentActivity() {
+
+    private val notificationPermissionLauncher =
+        registerForActivityResult(
+            ActivityResultContracts.RequestPermission()
+        ) {
+            requestExactAlarmAccess()
+        }
+
+    private val exactAlarmSettingsLauncher =
+        registerForActivityResult(
+            ActivityResultContracts.StartActivityForResult()
+        ) {
+            scheduleExistingReminders()
+        }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+
+        val database = TodoDatabase(this)
+
+        ReminderScheduler.createNotificationChannel(this)
+
+        setContent {
+            ToDoListTheme {
+                TodoScreen(database)
+            }
+        }
+
+        requestNotificationPermission()
+    }
+
+    private fun requestNotificationPermission() {
+        if (
+            Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermissionLauncher.launch(
+                Manifest.permission.POST_NOTIFICATIONS
+            )
+        } else {
+            requestExactAlarmAccess()
+        }
+    }
+
+    private fun requestExactAlarmAccess() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+
+            val alarmManager =
+                getSystemService(ALARM_SERVICE) as AlarmManager
+
+            if (!alarmManager.canScheduleExactAlarms()) {
+                val intent = Intent(
+                    Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                    Uri.parse("package:$packageName")
+                )
+
+                exactAlarmSettingsLauncher.launch(intent)
+            } else {
+                scheduleExistingReminders()
+            }
+
+        } else {
+            scheduleExistingReminders()
+        }
+    }
+
+    private fun scheduleExistingReminders() {
+        if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+        ) {
+            val alarmManager =
+                getSystemService(ALARM_SERVICE) as AlarmManager
+
+            if (!alarmManager.canScheduleExactAlarms()) return
+        }
+
+        val database = TodoDatabase(this)
+
+        database.getTasks().forEach { task ->
+            task.scheduledAt?.let { timestamp ->
+                if (timestamp > System.currentTimeMillis()) {
+                    ReminderScheduler.schedule(
+                        this,
+                        task.id,
+                        task.title,
+                        timestamp
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TodoScreen(database: TodoDatabase) {
+
+    val context = LocalContext.current
+
+    var selectedDateTime by remember { mutableStateOf<Long?>(null) }
+    var editingTaskId by remember { mutableStateOf<Long?>(null) }
+
+    var tasks by remember {
+        mutableStateOf(database.getTasks())
+    }
+
+    var history by remember {
+        mutableStateOf(database.searchHistory(""))
+    }
+
+    var newTask by remember { mutableStateOf("") }
+    var searchQuery by remember { mutableStateOf("") }
+    var showHistory by remember { mutableStateOf(false) }
+
+    val dateTimeFormat = remember {
+        SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
+    }
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        if (showHistory) "Completion History"
+                        else "My To-Do List"
+                    )
+                },
+                actions = {
+                    TextButton(
+                        onClick = {
+                            showHistory = !showHistory
+
+                            if (showHistory) {
+                                history = database.searchHistory(searchQuery)
+                            }
+                        }
+                    ) {
+                        Text(if (showHistory) "Tasks" else "History")
+                    }
+                }
+            )
+        }
+    ) { innerPadding ->
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .padding(16.dp)
+        ) {
+
+            if (!showHistory) {
+
+                // ACTIVE TASKS SCREEN
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = newTask,
+                        onValueChange = { newTask = it },
+                        label = { Text("New task") },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true
+                    )
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    Button(
+                        onClick = {
+                            val title = newTask.trim()
+
+                            if (title.isNotEmpty()) {
+                                val taskId = database.addTask(title, selectedDateTime)
+
+                                if (taskId != -1L && selectedDateTime != null) {
+                                    ReminderScheduler.schedule(
+                                        context,
+                                        taskId,
+                                        title,
+                                        selectedDateTime!!
+                                    )
+                                }
+
+                                tasks = database.getTasks()
+                                newTask = ""
+                                selectedDateTime = null                            }
+                        }
+                    ) {
+                        Text("Add")
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // DATE AND TIME PICKER
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+
+                    OutlinedButton(
+                        onClick = {
+                            val calendar = Calendar.getInstance()
+
+                            DatePickerDialog(
+                                context,
+                                { _, year, month, day ->
+                                    calendar.set(
+                                        Calendar.YEAR, year
+                                    )
+                                    calendar.set(
+                                        Calendar.MONTH, month
+                                    )
+                                    calendar.set(
+                                        Calendar.DAY_OF_MONTH, day
+                                    )
+
+                                    TimePickerDialog(
+                                        context,
+                                        { _, hour, minute ->
+                                            calendar.set(
+                                                Calendar.HOUR_OF_DAY, hour
+                                            )
+                                            calendar.set(
+                                                Calendar.MINUTE, minute
+                                            )
+                                            calendar.set(
+                                                Calendar.SECOND, 0
+                                            )
+                                            calendar.set(
+                                                Calendar.MILLISECOND, 0
+                                            )
+
+                                            selectedDateTime =
+                                                calendar.timeInMillis
+                                        },
+                                        calendar.get(Calendar.HOUR_OF_DAY),
+                                        calendar.get(Calendar.MINUTE),
+                                        true
+                                    ).show()
+                                },
+                                calendar.get(Calendar.YEAR),
+                                calendar.get(Calendar.MONTH),
+                                calendar.get(Calendar.DAY_OF_MONTH)
+                            ).show()
+                        }
+                    ) {
+                        Text("Set date & time")
+                    }
+
+                    selectedDateTime?.let { timestamp ->
+
+                        Text(
+                            text = dateTimeFormat.format(Date(timestamp)),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+
+                        TextButton(
+                            onClick = {
+                                selectedDateTime = null
+                            }
+                        ) {
+                            Text("Clear")
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Text(
+                    text = "${tasks.size} active tasks",
+                    style = MaterialTheme.typography.titleMedium
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    items(
+                        items = tasks,
+                        key = { it.id }
+                    ) { task ->
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+
+                            Checkbox(
+                                checked = false,
+                                onCheckedChange = { checked ->
+                                    if (checked) {
+                                        ReminderScheduler.cancel(context, task.id)
+                                        database.completeTask(task.id)
+                                        tasks = database.getTasks()
+                                        history = database.searchHistory(searchQuery)
+                                    }
+                                }
+                            )
+
+                            Column(
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    text = task.title,
+                                    style = MaterialTheme.typography.bodyLarge
+                                )
+
+                                task.scheduledAt?.let { timestamp ->
+                                    Text(
+                                        text = "Scheduled: ${
+                                            dateTimeFormat.format(Date(timestamp))
+                                        }",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+
+                            TextButton(
+                                onClick = {
+                                    ReminderScheduler.cancel(context, task.id)
+                                    database.deleteTask(task.id)
+                                    tasks = database.getTasks()
+                                }
+                            ) {
+                                Text("Delete")
+                            }
+                        }
+
+                        HorizontalDivider()
+                    }
+                }
+
+            } else {
+
+                // COMPLETION HISTORY SCREEN
+
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = {
+                        searchQuery = it
+                        history = database.searchHistory(it)
+                    },
+                    label = { Text("Search completed tasks") },
+                    placeholder = { Text("e.g. Laundry") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Text(
+                    text = "${history.size} matching completions",
+                    style = MaterialTheme.typography.titleMedium
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                if (history.isEmpty()) {
+
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            if (searchQuery.isBlank())
+                                "No completed tasks yet"
+                            else
+                                "No matching completions found"
+                        )
+                    }
+
+                } else {
+
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        items(
+                            items = history,
+                            key = { it.id }
+                        ) { item ->
+
+                            HistoryRow(item)
+
+                            HorizontalDivider()
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun HistoryRow(item: HistoryItem) {
+
+    val dateFormat = remember {
+        SimpleDateFormat(
+            "EEEE, d MMMM yyyy · HH:mm",
+            Locale.getDefault()
+        )
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+
+        Text(
+            text = "✓",
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(end = 12.dp)
+        )
+
+        Column {
+            Text(
+                text = item.title,
+                style = MaterialTheme.typography.bodyLarge
+            )
+
+            Text(
+                text = dateFormat.format(Date(item.completedAt)),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}

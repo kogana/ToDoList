@@ -211,29 +211,68 @@ fun TodoScreen(database: TodoDatabase) {
 
                     Spacer(modifier = Modifier.width(8.dp))
 
+
                     Button(
                         onClick = {
                             val title = newTask.trim()
 
                             if (title.isNotEmpty()) {
-                                val taskId = database.addTask(title, selectedDateTime)
+                                val taskId = editingTaskId
 
-                                if (taskId != -1L && selectedDateTime != null) {
-                                    ReminderScheduler.schedule(
-                                        context,
+                                if (taskId == null) {
+                                    // Create a new task
+                                    val newId = database.addTask(title, selectedDateTime)
+
+                                    if (newId != -1L && selectedDateTime != null) {
+                                        ReminderScheduler.schedule(
+                                            context,
+                                            newId,
+                                            title,
+                                            selectedDateTime!!
+                                        )
+                                    }
+                                } else {
+                                    // Update an existing task
+                                    ReminderScheduler.cancel(context, taskId)
+
+                                    val updatedRows = database.updateTask(
                                         taskId,
                                         title,
-                                        selectedDateTime!!
+                                        selectedDateTime
                                     )
+
+                                    if (updatedRows > 0 && selectedDateTime != null) {
+                                        ReminderScheduler.schedule(
+                                            context,
+                                            taskId,
+                                            title,
+                                            selectedDateTime!!
+                                        )
+                                    }
                                 }
 
                                 tasks = database.getTasks()
                                 newTask = ""
-                                selectedDateTime = null                            }
+                                selectedDateTime = null
+                                editingTaskId = null
+                            }
                         }
                     ) {
-                        Text("Add")
+                        Text(if (editingTaskId == null) "Add" else "Save")
                     }
+                    if (editingTaskId != null) {
+                        TextButton(
+                            onClick = {
+                                newTask = ""
+                                selectedDateTime = null
+                                editingTaskId = null
+                            }
+                        ) {
+                            Text("Cancel editing")
+                        }
+                    }
+
+
                 }
 
                 Spacer(modifier = Modifier.height(8.dp))
@@ -247,7 +286,11 @@ fun TodoScreen(database: TodoDatabase) {
 
                     OutlinedButton(
                         onClick = {
-                            val calendar = Calendar.getInstance()
+                            val calendar = Calendar.getInstance().apply {
+                                selectedDateTime?.let {
+                                    timeInMillis = it
+                                }
+                            }
 
                             DatePickerDialog(
                                 context,
@@ -365,6 +408,17 @@ fun TodoScreen(database: TodoDatabase) {
                                         color = MaterialTheme.colorScheme.primary
                                     )
                                 }
+                            }
+
+
+                            TextButton(
+                                onClick = {
+                                    editingTaskId = task.id
+                                    newTask = task.title
+                                    selectedDateTime = task.scheduledAt
+                                }
+                            ) {
+                                Text("Edit")
                             }
 
                             TextButton(

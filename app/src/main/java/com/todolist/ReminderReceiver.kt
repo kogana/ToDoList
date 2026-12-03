@@ -43,7 +43,6 @@ object ReminderScheduler {
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             !alarmManager.canScheduleExactAlarms()
         ) {
-            // Temporary fallback until exact-alarm access is granted.
             alarmManager.setAndAllowWhileIdle(
                 AlarmManager.RTC_WAKEUP,
                 scheduledAt,
@@ -102,7 +101,6 @@ object ReminderScheduler {
     ) {
         createNotificationChannel(context)
 
-        // Edit action: open MainActivity with this task's ID.
         val editIntent = Intent(context, MainActivity::class.java).apply {
             putExtra("edit_task_id", taskId)
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or
@@ -117,7 +115,6 @@ object ReminderScheduler {
                     PendingIntent.FLAG_IMMUTABLE
         )
 
-        // Finish action: send a broadcast to complete this task.
         val finishIntent = Intent(
             context,
             ReminderActionReceiver::class.java
@@ -161,6 +158,7 @@ object ReminderScheduler {
     }
 }
 
+// This receiver is called when the scheduled alarm fires.
 class ReminderReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -169,14 +167,11 @@ class ReminderReceiver : BroadcastReceiver() {
 
         if (taskId == -1L) return
 
-        ReminderScheduler.showNotification(
-            context,
-            taskId,
-            title
-        )
+        ReminderScheduler.showNotification(context, taskId, title)
     }
 }
 
+// This receiver handles the Finish button in the notification.
 class ReminderActionReceiver : BroadcastReceiver() {
 
     companion object {
@@ -192,13 +187,14 @@ class ReminderActionReceiver : BroadcastReceiver() {
         val database = TodoDatabase(context)
         val completed = database.completeTask(taskId)
 
+        // Always dismiss the notification.
+        NotificationManagerCompat.from(context)
+            .cancel(taskId.toInt())
+
         if (completed) {
             ReminderScheduler.cancel(context, taskId)
 
-            NotificationManagerCompat.from(context)
-                .cancel(taskId.toInt())
-
-            // Schedule the next occurrence, if this is a recurring task
+            // Schedule the next occurrence, if recurring.
             val nextTask = database.getTasks()
                 .firstOrNull { it.id == taskId }
 

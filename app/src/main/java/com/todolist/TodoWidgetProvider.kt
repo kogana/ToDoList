@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.widget.RemoteViews
 import com.todolist.data.TodoDatabase
+import androidx.core.app.NotificationManagerCompat
 
 class TodoWidgetProvider : AppWidgetProvider() {
 
@@ -42,6 +43,11 @@ class TodoWidgetProvider : AppWidgetProvider() {
 
                         if (completed) {
                             ReminderScheduler.cancel(context, taskId)
+
+                            // Also dismiss an already displayed notification
+                            NotificationManagerCompat.from(context)
+                                .cancel(taskId.toInt())
+
                             refreshAllWidgets(context)
                         }
                     }

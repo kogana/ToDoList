@@ -571,10 +571,12 @@ fun TodoScreen(
                                 checked = false,
                                 onCheckedChange = { checked ->
                                     if (checked) {
-                                        ReminderScheduler.cancel(context, task.id)
+                                        val completed = database.completeTask(task.id)
 
-                                        val completed =
-                                            database.completeTask(task.id)
+                                        if (completed) {
+                                            ReminderScheduler.cancel(context, task.id)
+                                            NotificationManagerCompat.from(context).cancel(task.id.toInt())
+                                        }
 
                                         if (completed) {
                                             val nextTask = database.getTasks()
@@ -620,6 +622,8 @@ fun TodoScreen(
                                     selectedDateTime = task.scheduledAt
                                     selectedRecurrence = task.recurrence
                                     newNote = task.note ?: ""
+
+                                    NotificationManagerCompat.from(context).cancel(task.id.toInt())
                                 }
                             ) {
                                 Text("Edit")
@@ -627,8 +631,12 @@ fun TodoScreen(
 
                             TextButton(
                                 onClick = {
-                                    ReminderScheduler.cancel(context, task.id)
-                                    database.deleteTask(task.id)
+                                    val completed = database.completeTask(task.id)
+
+                                    if (completed) {
+                                        ReminderScheduler.cancel(context, task.id)
+                                        NotificationManagerCompat.from(context).cancel(task.id.toInt())
+                                    }
                                     tasks = getSortedTasks()
                                     refreshWidget()
                                 }

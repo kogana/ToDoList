@@ -12,7 +12,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 class TodoDatabase(context: Context) :
-    SQLiteOpenHelper(context, "todo.db", null, 3) {
+    SQLiteOpenHelper(context, "todo.db", null, 4) {
 
     companion object {
         private const val TABLE_TASKS = "tasks"
@@ -27,7 +27,8 @@ class TodoDatabase(context: Context) :
                 title TEXT NOT NULL,
                 created_at INTEGER NOT NULL,
                 scheduled_at INTEGER,
-                recurrence TEXT NOT NULL DEFAULT 'none'
+                recurrence TEXT NOT NULL DEFAULT 'none',
+                note TEXT
             )
         """)
 
@@ -50,13 +51,34 @@ class TodoDatabase(context: Context) :
                 "ALTER TABLE $TABLE_TASKS ADD COLUMN recurrence TEXT NOT NULL DEFAULT 'none'"
             )
         }
+
+        if (oldVersion < 4) {
+            val hasNote = db.rawQuery(
+                "PRAGMA table_info($TABLE_TASKS)", null
+            ).use { cursor ->
+                val nameIndex = cursor.getColumnIndexOrThrow("name")
+                var found = false
+                while (cursor.moveToNext()) {
+                    if (cursor.getString(nameIndex) == "note") {
+                        found = true
+                        break
+                    }
+                }
+                found
+            }
+
+            if (!hasNote) {
+                db.execSQL("ALTER TABLE $TABLE_TASKS ADD COLUMN note TEXT")
+            }
+        }
     }
 
     // Add a new task
     fun addTask(
         title: String,
         scheduledAt: Long? = null,
-        recurrence: String = "none"
+        recurrence: String = "none",
+        note: String? = null
     ): Long {
         val values = ContentValues().apply {
             put("title", title)
@@ -67,6 +89,7 @@ class TodoDatabase(context: Context) :
             } else {
                 put("scheduled_at", scheduledAt)
             }
+            put("note", note)
         }
 
         return writableDatabase.insert(TABLE_TASKS, null, values)
@@ -76,7 +99,8 @@ class TodoDatabase(context: Context) :
         id: Long,
         title: String,
         scheduledAt: Long?,
-        recurrence: String
+        recurrence: String,
+        note: String? = null
     ): Int {
         val values = ContentValues().apply {
             put("recurrence", recurrence)
@@ -88,6 +112,7 @@ class TodoDatabase(context: Context) :
             } else {
                 put("scheduled_at", scheduledAt)
             }
+            put("note", note)
         }
 
         return writableDatabase.update(
@@ -100,6 +125,8 @@ class TodoDatabase(context: Context) :
 
     // Get all active tasks
     fun getTasks(): List<TaskItem> {
+
+
         val tasks = mutableListOf<TaskItem>()
 
         val cursor = readableDatabase.query(
@@ -121,7 +148,8 @@ class TodoDatabase(context: Context) :
                         } else {
                             it.getLong(scheduledAtIndex)
                         },
-                        recurrence = it.getString(it.getColumnIndexOrThrow("recurrence"))
+                        recurrence = it.getString(it.getColumnIndexOrThrow("recurrence")),
+                        note = it.getString(it.getColumnIndexOrThrow("note"))
                     )
                 )
             }
@@ -268,6 +296,13 @@ class TodoDatabase(context: Context) :
                         "recurrence",
                         it.getString(it.getColumnIndexOrThrow("recurrence"))
                     )
+
+                    val noteIndex = it.getColumnIndexOrThrow("note")
+                    put(
+                        "note",
+                        if (it.isNull(noteIndex)) JSONObject.NULL
+                        else it.getString(noteIndex)
+                    )
                 }
 
                 tasksArray.put(task)
@@ -338,6 +373,12 @@ class TodoDatabase(context: Context) :
                     }
 
                     put("recurrence", item.optString("recurrence", "none"))
+
+                    if (item.has("note") && !item.isNull("note")) {
+                        put("note", item.getString("note"))
+                    } else {
+                        putNull("note")
+                    }
                 }
 
                 db.insertOrThrow(TABLE_TASKS, null, values)
@@ -377,7 +418,8 @@ data class TaskItem(
     val title: String,
     val createdAt: Long,
     val scheduledAt: Long?,
-    val recurrence: String = "none"
+    val recurrence: String = "none",
+    val note: String? = null
 )
 
 data class HistoryItem(

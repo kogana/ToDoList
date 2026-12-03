@@ -16,6 +16,8 @@ class TodoWidgetProvider : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray
     ) {
+        resetExpandedNotes(context)
+
         for (appWidgetId in appWidgetIds) {
             updateWidget(context, appWidgetManager, appWidgetId)
         }
@@ -25,15 +27,23 @@ class TodoWidgetProvider : AppWidgetProvider() {
         super.onReceive(context, intent)
 
         when (intent.action) {
+
             ACTION_COMPLETE_TASK -> {
                 val taskId = intent.getLongExtra(EXTRA_TASK_ID, -1L)
 
                 if (taskId != -1L) {
-                    val completed = TodoDatabase(context).completeTask(taskId)
 
-                    if (completed) {
-                        ReminderScheduler.cancel(context, taskId)
-                        refreshAllWidgets(context)
+                    // Ignore completion if this was an expand/collapse click
+                    if (intent.getBooleanExtra(EXTRA_TOGGLE_NOTE, false)) {
+                        toggleNote(context, taskId)
+                    } else {
+                        val completed =
+                            TodoDatabase(context).completeTask(taskId)
+
+                        if (completed) {
+                            ReminderScheduler.cancel(context, taskId)
+                            refreshAllWidgets(context)
+                        }
                     }
                 }
             }
@@ -45,6 +55,7 @@ class TodoWidgetProvider : AppWidgetProvider() {
     }
 
     companion object {
+
         const val ACTION_COMPLETE_TASK =
             "com.todolist.ACTION_COMPLETE_TASK"
 
@@ -52,6 +63,61 @@ class TodoWidgetProvider : AppWidgetProvider() {
             "com.todolist.ACTION_REFRESH"
 
         const val EXTRA_TASK_ID = "task_id"
+        const val EXTRA_TOGGLE_NOTE = "toggle_note"
+
+        private const val PREFS_NAME = "widget_notes"
+        private const val PREFS_EXPANDED = "expanded_tasks"
+
+        private fun resetExpandedNotes(context: Context) {
+            context.getSharedPreferences(
+                PREFS_NAME,
+                Context.MODE_PRIVATE
+            ).edit()
+                .remove(PREFS_EXPANDED)
+                .apply()
+        }
+
+        private fun toggleNote(context: Context, taskId: Long) {
+
+            val prefs = context.getSharedPreferences(
+                PREFS_NAME,
+                Context.MODE_PRIVATE
+            )
+
+            val expanded = prefs.getStringSet(
+                PREFS_EXPANDED,
+                emptySet()
+            )?.toMutableSet() ?: mutableSetOf()
+
+            val id = taskId.toString()
+
+            if (expanded.contains(id)) {
+                expanded.remove(id)
+            } else {
+                expanded.add(id)
+            }
+
+            prefs.edit()
+                .putStringSet(PREFS_EXPANDED, expanded)
+                .apply()
+
+            // Update the list without resetting expanded notes
+            val manager = AppWidgetManager.getInstance(context)
+
+            val component = ComponentName(
+                context,
+                TodoWidgetProvider::class.java
+            )
+
+            val widgetIds = manager.getAppWidgetIds(component)
+
+            for (widgetId in widgetIds) {
+                manager.notifyAppWidgetViewDataChanged(
+                    widgetId,
+                    R.id.widget_task_list
+                )
+            }
+        }
 
         fun updateWidget(
             context: Context,
@@ -63,7 +129,10 @@ class TodoWidgetProvider : AppWidgetProvider() {
                 R.layout.todo_widget
             )
 
-            val serviceIntent = Intent(context, TodoWidgetService::class.java)
+            val serviceIntent = Intent(
+                context,
+                TodoWidgetService::class.java
+            )
 
             views.setRemoteAdapter(
                 R.id.widget_task_list,
@@ -75,7 +144,10 @@ class TodoWidgetProvider : AppWidgetProvider() {
                 R.id.widget_empty_text
             )
 
-            val completeIntent = Intent(context, TodoWidgetProvider::class.java).apply {
+            val completeIntent = Intent(
+                context,
+                TodoWidgetProvider::class.java
+            ).apply {
                 action = ACTION_COMPLETE_TASK
             }
 
@@ -83,7 +155,8 @@ class TodoWidgetProvider : AppWidgetProvider() {
                 context,
                 100,
                 completeIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+                PendingIntent.FLAG_UPDATE_CURRENT or
+                        PendingIntent.FLAG_MUTABLE
             )
 
             views.setPendingIntentTemplate(
@@ -91,12 +164,17 @@ class TodoWidgetProvider : AppWidgetProvider() {
                 completePendingIntent
             )
 
-            val addIntent = Intent(context, MainActivity::class.java)
+            val addIntent = Intent(
+                context,
+                MainActivity::class.java
+            )
+
             val addPendingIntent = PendingIntent.getActivity(
                 context,
                 101,
                 addIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                PendingIntent.FLAG_UPDATE_CURRENT or
+                        PendingIntent.FLAG_IMMUTABLE
             )
 
             views.setOnClickPendingIntent(
@@ -105,6 +183,7 @@ class TodoWidgetProvider : AppWidgetProvider() {
             )
 
             manager.updateAppWidget(widgetId, views)
+
             manager.notifyAppWidgetViewDataChanged(
                 widgetId,
                 R.id.widget_task_list
@@ -112,7 +191,12 @@ class TodoWidgetProvider : AppWidgetProvider() {
         }
 
         fun refreshAllWidgets(context: Context) {
+
+            // A normal refresh collapses all notes
+            resetExpandedNotes(context)
+
             val manager = AppWidgetManager.getInstance(context)
+
             val component = ComponentName(
                 context,
                 TodoWidgetProvider::class.java

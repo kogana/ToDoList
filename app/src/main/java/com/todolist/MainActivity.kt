@@ -3,20 +3,19 @@ package com.todolist
 
 import android.Manifest
 import android.app.AlarmManager
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.provider.Settings
 import android.os.Build
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.content.ContextCompat
-
 import android.os.Bundle
-import android.app.DatePickerDialog
-import android.app.TimePickerDialog
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -26,6 +25,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.todolist.data.TodoDatabase
 import com.todolist.data.TaskItem
 import com.todolist.data.HistoryItem
@@ -34,14 +38,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Calendar
 import java.util.Locale
-
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.core.app.NotificationManagerCompat
-
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.compose.ui.platform.LocalContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 class MainActivity : ComponentActivity() {
@@ -63,13 +59,14 @@ class MainActivity : ComponentActivity() {
     private var pendingEditTaskId by mutableStateOf<Long?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
-
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
         val database = TodoDatabase(this)
+
         pendingEditTaskId = intent.getLongExtra("edit_task_id", -1L)
             .takeIf { it != -1L }
+
         pendingEditTaskId?.let { taskId ->
             NotificationManagerCompat.from(this).cancel(taskId.toInt())
         }
@@ -95,6 +92,7 @@ class MainActivity : ComponentActivity() {
 
         pendingEditTaskId = intent.getLongExtra("edit_task_id", -1L)
             .takeIf { it != -1L }
+
         pendingEditTaskId?.let { taskId ->
             NotificationManagerCompat.from(this).cancel(taskId.toInt())
         }
@@ -175,7 +173,9 @@ fun TodoScreen(
     ) { uri ->
         if (uri != null) {
             context.contentResolver.openOutputStream(uri)?.use { output ->
-                output.write(database.exportToJson().toByteArray(Charsets.UTF_8))
+                output.write(
+                    database.exportToJson().toByteArray(Charsets.UTF_8)
+                )
             }
         }
     }
@@ -186,7 +186,7 @@ fun TodoScreen(
     var recurrenceMenuExpanded by remember { mutableStateOf(false) }
 
     fun getSortedTasks() = database.getTasks().sortedWith(
-        compareBy<com.todolist.data.TaskItem> {
+        compareBy<TaskItem> {
             it.scheduledAt == null
         }.thenBy {
             it.scheduledAt ?: Long.MAX_VALUE
@@ -222,19 +222,15 @@ fun TodoScreen(
 
                 val oldTasks = database.getTasks()
 
-                // Replace database contents
                 database.importFromJson(json)
 
-                // Cancel reminders from the previous tasks
                 oldTasks.forEach {
                     ReminderScheduler.cancel(context, it.id)
                 }
 
-                // Refresh the app
                 tasks = getSortedTasks()
                 history = database.searchHistory(searchQuery)
 
-                // Schedule reminders from the restored tasks
                 tasks.forEach { task ->
                     if (task.scheduledAt != null) {
                         ReminderScheduler.schedule(
@@ -259,6 +255,7 @@ fun TodoScreen(
     }
 
     var newTask by remember { mutableStateOf("") }
+    var newNote by remember { mutableStateOf("") }
     var showHistory by remember { mutableStateOf(false) }
 
     LaunchedEffect(editTaskId) {
@@ -269,6 +266,7 @@ fun TodoScreen(
             showHistory = false
             editingTaskId = task.id
             newTask = task.title
+            newNote = task.note ?: ""
             selectedDateTime = task.scheduledAt
             selectedRecurrence = task.recurrence
         }
@@ -348,7 +346,6 @@ fun TodoScreen(
 
                     Spacer(modifier = Modifier.width(8.dp))
 
-
                     Button(
                         onClick = {
                             val title = newTask.trim()
@@ -357,11 +354,11 @@ fun TodoScreen(
                                 val taskId = editingTaskId
 
                                 if (taskId == null) {
-                                    // Create a new task
                                     val newId = database.addTask(
                                         title,
                                         selectedDateTime,
-                                        selectedRecurrence
+                                        selectedRecurrence,
+                                        newNote.trim().takeIf { it.isNotEmpty() }
                                     )
 
                                     if (newId != -1L && selectedDateTime != null) {
@@ -373,14 +370,14 @@ fun TodoScreen(
                                         )
                                     }
                                 } else {
-                                    // Update an existing task
                                     ReminderScheduler.cancel(context, taskId)
 
                                     val updatedRows = database.updateTask(
                                         taskId,
                                         title,
                                         selectedDateTime,
-                                        selectedRecurrence
+                                        selectedRecurrence,
+                                        newNote.trim().takeIf { it.isNotEmpty() }
                                     )
 
                                     if (updatedRows > 0 && selectedDateTime != null) {
@@ -395,6 +392,7 @@ fun TodoScreen(
 
                                 tasks = getSortedTasks()
                                 newTask = ""
+                                newNote = ""
                                 selectedDateTime = null
                                 selectedRecurrence = "none"
                                 editingTaskId = null
@@ -404,10 +402,12 @@ fun TodoScreen(
                     ) {
                         Text(if (editingTaskId == null) "Add" else "Save")
                     }
+
                     if (editingTaskId != null) {
                         TextButton(
                             onClick = {
                                 newTask = ""
+                                newNote = ""
                                 selectedDateTime = null
                                 selectedRecurrence = "none"
                                 editingTaskId = null
@@ -416,8 +416,21 @@ fun TodoScreen(
                             Text("Cancel editing")
                         }
                     }
-
                 }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // OPTIONAL MULTI-LINE NOTE
+
+                OutlinedTextField(
+                    value = newNote,
+                    onValueChange = { newNote = it },
+                    label = { Text("Note (optional)") },
+                    placeholder = { Text("Add details...") },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 2,
+                    maxLines = 5
+                )
 
                 Spacer(modifier = Modifier.height(8.dp))
 
@@ -439,34 +452,19 @@ fun TodoScreen(
                             DatePickerDialog(
                                 context,
                                 { _, year, month, day ->
-                                    calendar.set(
-                                        Calendar.YEAR, year
-                                    )
-                                    calendar.set(
-                                        Calendar.MONTH, month
-                                    )
-                                    calendar.set(
-                                        Calendar.DAY_OF_MONTH, day
-                                    )
+                                    calendar.set(Calendar.YEAR, year)
+                                    calendar.set(Calendar.MONTH, month)
+                                    calendar.set(Calendar.DAY_OF_MONTH, day)
 
                                     TimePickerDialog(
                                         context,
                                         { _, hour, minute ->
-                                            calendar.set(
-                                                Calendar.HOUR_OF_DAY, hour
-                                            )
-                                            calendar.set(
-                                                Calendar.MINUTE, minute
-                                            )
-                                            calendar.set(
-                                                Calendar.SECOND, 0
-                                            )
-                                            calendar.set(
-                                                Calendar.MILLISECOND, 0
-                                            )
+                                            calendar.set(Calendar.HOUR_OF_DAY, hour)
+                                            calendar.set(Calendar.MINUTE, minute)
+                                            calendar.set(Calendar.SECOND, 0)
+                                            calendar.set(Calendar.MILLISECOND, 0)
 
-                                            selectedDateTime =
-                                                calendar.timeInMillis
+                                            selectedDateTime = calendar.timeInMillis
                                         },
                                         calendar.get(Calendar.HOUR_OF_DAY),
                                         calendar.get(Calendar.MINUTE),
@@ -485,8 +483,10 @@ fun TodoScreen(
                     selectedDateTime?.let { timestamp ->
 
                         Text(
-                            text = java.text.SimpleDateFormat("dd MMM, HH:mm", java.util.Locale.getDefault())
-                                .format(java.util.Date(timestamp)),
+                            text = SimpleDateFormat(
+                                "dd MMM, HH:mm",
+                                Locale.getDefault()
+                            ).format(Date(timestamp)),
                             style = MaterialTheme.typography.bodySmall
                         )
 
@@ -553,7 +553,7 @@ fun TodoScreen(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 LazyColumn(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f)
                 ) {
                     items(
                         items = tasks,
@@ -573,10 +573,10 @@ fun TodoScreen(
                                     if (checked) {
                                         ReminderScheduler.cancel(context, task.id)
 
-                                        val completed = database.completeTask(task.id)
+                                        val completed =
+                                            database.completeTask(task.id)
 
                                         if (completed) {
-                                            // Check whether the task still exists (recurring task)
                                             val nextTask = database.getTasks()
                                                 .firstOrNull { it.id == task.id }
 
@@ -591,7 +591,8 @@ fun TodoScreen(
 
                                             tasks = getSortedTasks()
                                             refreshWidget()
-                                            history = database.searchHistory(searchQuery)
+                                            history =
+                                                database.searchHistory(searchQuery)
                                         }
                                     }
                                 }
@@ -607,12 +608,10 @@ fun TodoScreen(
 
                                 task.scheduledAt?.let { timestamp ->
                                     Text(
-                                        text = "${formatScheduledDate(timestamp)}",
+                                        text = formatScheduledDate(timestamp)
                                     )
                                 }
-
                             }
-
 
                             TextButton(
                                 onClick = {
@@ -620,6 +619,7 @@ fun TodoScreen(
                                     newTask = task.title
                                     selectedDateTime = task.scheduledAt
                                     selectedRecurrence = task.recurrence
+                                    newNote = task.note ?: ""
                                 }
                             ) {
                                 Text("Edit")
@@ -639,10 +639,10 @@ fun TodoScreen(
 
                         HorizontalDivider()
                     }
-
                 }
 
-                // Backup button — outside the LazyColumn
+                // BACKUP AND RESTORE
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -732,6 +732,7 @@ fun formatScheduledDate(timestamp: Long): String {
     }
 
     val today = Calendar.getInstance()
+
     val tomorrow = Calendar.getInstance().apply {
         add(Calendar.DAY_OF_YEAR, 1)
     }
@@ -748,8 +749,10 @@ fun formatScheduledDate(timestamp: Long): String {
                 date.get(Calendar.DAY_OF_YEAR) == tomorrow.get(Calendar.DAY_OF_YEAR) ->
             "Tomorrow, $time"
 
-        else -> SimpleDateFormat("EEE, dd MMM yyyy, HH:mm", Locale.getDefault())
-            .format(Date(timestamp))
+        else -> SimpleDateFormat(
+            "EEE, dd MMM yyyy, HH:mm",
+            Locale.getDefault()
+        ).format(Date(timestamp))
     }
 }
 

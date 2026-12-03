@@ -22,6 +22,7 @@ private class TodoRemoteViewsFactory(
 ) : RemoteViewsService.RemoteViewsFactory {
 
     private var tasks = emptyList<com.todolist.data.TaskItem>()
+    private var expandedTaskIds = emptySet<String>()
 
     override fun onCreate() {
         loadTasks()
@@ -41,6 +42,11 @@ private class TodoRemoteViewsFactory(
                 it.createdAt
             }
         )
+
+        expandedTaskIds = context
+            .getSharedPreferences("widget_notes", android.content.Context.MODE_PRIVATE)
+            .getStringSet("expanded_tasks", emptySet())
+            ?.toSet() ?: emptySet()
     }
 
     override fun getCount(): Int = tasks.size
@@ -59,8 +65,6 @@ private class TodoRemoteViewsFactory(
             R.id.widget_task_title,
             task.title
         )
-
-
 
         if (task.scheduledAt != null) {
             views.setTextViewText(
@@ -86,6 +90,51 @@ private class TodoRemoteViewsFactory(
             )
         }
 
+        // Optional note and expand/collapse arrow
+        val note = task.note?.trim()
+        val hasNote = !note.isNullOrEmpty()
+        val isExpanded = expandedTaskIds.contains(task.id.toString())
+
+        if (hasNote) {
+            views.setViewVisibility(
+                R.id.widget_task_expand,
+                View.VISIBLE
+            )
+
+            views.setTextViewText(
+                R.id.widget_task_expand,
+                if (isExpanded) "⌃" else "⌄"
+            )
+
+            views.setViewVisibility(
+                R.id.widget_task_note,
+                if (isExpanded) View.VISIBLE else View.GONE
+            )
+
+            views.setTextViewText(
+                R.id.widget_task_note,
+                note
+            )
+
+            views.setOnClickFillInIntent(
+                R.id.widget_task_expand,
+                Intent()
+                    .putExtra("task_id", task.id)
+                    .putExtra("toggle_note", true)
+            )
+        } else {
+            views.setViewVisibility(
+                R.id.widget_task_expand,
+                View.GONE
+            )
+
+            views.setViewVisibility(
+                R.id.widget_task_note,
+                View.GONE
+            )
+        }
+
+        // Existing task completion behavior
         views.setOnClickFillInIntent(
             R.id.widget_task_checkbox,
             Intent().putExtra("task_id", task.id)
@@ -106,5 +155,35 @@ private class TodoRemoteViewsFactory(
 
     override fun onDestroy() {
         tasks = emptyList()
+        expandedTaskIds = emptySet()
+    }
+
+    private fun formatScheduledDate(timestamp: Long): String {
+        val date = Date(timestamp)
+        val today = java.util.Calendar.getInstance()
+        val tomorrow = java.util.Calendar.getInstance().apply {
+            add(java.util.Calendar.DAY_OF_YEAR, 1)
+        }
+        val taskDate = java.util.Calendar.getInstance().apply {
+            timeInMillis = timestamp
+        }
+
+        val time = SimpleDateFormat("HH:mm", Locale.getDefault())
+            .format(date)
+
+        return when {
+            taskDate.get(java.util.Calendar.YEAR) == today.get(java.util.Calendar.YEAR) &&
+                    taskDate.get(java.util.Calendar.DAY_OF_YEAR) == today.get(java.util.Calendar.DAY_OF_YEAR) ->
+                "Today, $time"
+
+            taskDate.get(java.util.Calendar.YEAR) == tomorrow.get(java.util.Calendar.YEAR) &&
+                    taskDate.get(java.util.Calendar.DAY_OF_YEAR) == tomorrow.get(java.util.Calendar.DAY_OF_YEAR) ->
+                "Tomorrow, $time"
+
+            else -> SimpleDateFormat(
+                "EEE, dd MMM yyyy, HH:mm",
+                Locale.getDefault()
+            ).format(date)
+        }
     }
 }

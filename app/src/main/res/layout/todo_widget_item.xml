@@ -39,6 +39,27 @@
             android:textColor="#666666"
             android:textSize="12sp" />
 
+        <TextView
+            android:id="@+id/widget_task_note"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textColor="#555555"
+            android:textSize="13sp"
+            android:visibility="gone"
+            android:paddingTop="4dp" />
+
     </LinearLayout>
+
+    <TextView
+        android:id="@+id/widget_task_expand"
+        android:layout_width="36dp"
+        android:layout_height="40dp"
+        android:gravity="center"
+        android:text="⌄"
+        android:textColor="#555555"
+        android:textSize="24sp"
+        android:visibility="gone"
+        android:contentDescription="Expand note"
+        android:focusable="false" />
 
 </LinearLayout>

@@ -631,19 +631,19 @@ fun TodoScreen(
 
                             TextButton(
                                 onClick = {
-                                    val completed = database.completeTask(task.id)
+                                    val deleteRows = database.deleteTask(task.id)
 
-                                    if (completed) {
+                                    if (deleteRows > 0) {
                                         ReminderScheduler.cancel(context, task.id)
                                         NotificationManagerCompat.from(context).cancel(task.id.toInt())
                                     }
+
                                     tasks = getSortedTasks()
                                     refreshWidget()
                                 }
                             ) {
                                 Text("Delete")
-                            }
-                        }
+                            }                        }
 
                         HorizontalDivider()
                     }
